@@ -48,6 +48,9 @@ npm run build && npm start   # http://localhost:8787
 
 - **Kanban board** with columns you define yourself; drag cards between them.
   Add, rename, or delete columns from the Settings page (gear icon); they live in `data.json`.
+  Settings > Column colors gives each column a color: its header is drawn in it, with
+  black or white text for contrast, over a lighter tint of it. Columns you haven't set
+  get a default from their name (Backlog gray, Todo blue, In Progress yellow, Done green).
   Settings > Highlighted columns sets any column in a full-height lane so it stands out.
   The crosshair button in the header focuses the board on the columns selected in
   Settings > Focused columns, hiding the rest.

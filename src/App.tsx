@@ -19,7 +19,8 @@ import { NeedsYouBanner } from "./NeedsYou";
 import { byArchivedAt, editCard, stamp } from "./cards";
 import { ClaudeLogo } from "./ClaudeLogo";
 import { ArchiveIcon, CheckIcon, IdCardIcon, UnarchiveIcon } from "./icons";
-import { BACKLOG_MATCH, CLAUDE_MATCH, TODO_MATCH, nextColumn } from "./columns";
+import { BACKLOG_MATCH, CLAUDE_MATCH, TODO_MATCH, columnColor, nextColumn } from "./columns";
+import { textOn } from "./colors";
 import { MaskContext, makeMask, useMaskSettings } from "./mask";
 import { arrows } from "./arrows";
 import { useColumnLayout, useColumnWidth, useDensity } from "./density";
@@ -326,6 +327,9 @@ export default function App() {
       highlightedColumns: d.highlightedColumns?.map((c) => (c === from ? to : c)),
       focusColumns: d.focusColumns?.map((c) => (c === from ? to : c)),
       nextColumns: d.nextColumns && renameNextColumns(d.nextColumns, from, to),
+      columnColors:
+        d.columnColors &&
+        Object.fromEntries(Object.entries(d.columnColors).map(([k, v]) => [k === from ? to : k, v])),
     }));
   }
 
@@ -354,6 +358,8 @@ export default function App() {
       highlightedColumns: d.highlightedColumns?.filter((c) => c !== name),
       focusColumns: d.focusColumns?.filter((c) => c !== name),
       nextColumns: d.nextColumns && removeNextColumn(d.nextColumns, name),
+      columnColors:
+        d.columnColors && Object.fromEntries(Object.entries(d.columnColors).filter(([k]) => k !== name)),
     }));
   }
 
@@ -365,6 +371,17 @@ export default function App() {
       if (target === undefined) delete map[column];
       else map[column] = target;
       return { ...d, nextColumns: map };
+    });
+  }
+
+  // Set a column's color: a "#rrggbb" color, "none" for no color, or
+  // undefined to go back to its default.
+  function setColumnColor(column: string, color: string | undefined) {
+    setData((d) => {
+      const map = { ...d.columnColors };
+      if (color === undefined) delete map[column];
+      else map[column] = color;
+      return { ...d, columnColors: map };
     });
   }
 
@@ -1126,10 +1143,17 @@ export default function App() {
         onScroll={(e) => writeSession("boardScroll", e.currentTarget.scrollLeft)}
       >
         {visibleColumns.map((col) => {
+          // The head is drawn in the column's color, with black or white text
+          // to match, over a body tinted with it (see .column.colored).
+          const color = columnColor(col, boardColumns.indexOf(col), data.columnColors);
+          const colorStyle = color
+            ? ({ "--col": color, "--col-text": textOn(color) } as CSSProperties)
+            : undefined;
           const column = (
             <div
               key={col}
-              className={`column${dragId ? " droppable" : ""}`}
+              className={`column${color ? " colored" : ""}${dragId ? " droppable" : ""}`}
+              style={colorStyle}
               onDragOver={(e) => e.preventDefault()}
               onDrop={() => {
                 if (dragId) moveCard(dragId, col);
@@ -1149,7 +1173,7 @@ export default function App() {
           );
           // A highlighted column sits in a full-height lane behind it.
           return data.highlightedColumns?.includes(col) ? (
-            <div key={col} className="column-lane">
+            <div key={col} className={`column-lane${color ? " colored" : ""}`} style={colorStyle}>
               {column}
             </div>
           ) : (
@@ -1232,6 +1256,8 @@ export default function App() {
           onSetFocusColumn={(col, on) => setColumnFlag("focusColumns", col, on)}
           nextColumns={data.nextColumns ?? {}}
           onSetNextColumn={setNextColumn}
+          columnColors={data.columnColors ?? {}}
+          onSetColumnColor={setColumnColor}
           dueThresholds={data.dueThresholds}
           onSetDueThresholds={(t) => setData((d) => ({ ...d, dueThresholds: t }))}
           hiddenRepos={data.hiddenRepos ?? []}

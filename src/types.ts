@@ -124,6 +124,10 @@ export type Data = {
   needsYouColumns?: string[];
   // Board columns drawn with an accent tint so they stand out.
   highlightedColumns?: string[];
+  // Board column colors, keyed by column name: a "#rrggbb" color, or "none"
+  // for no color. A column with no entry gets a default from its name (see
+  // columnColor in columns.ts).
+  columnColors?: Record<string, string>;
   // Board columns shown in focus mode, toggled from the header.
   focusColumns?: string[];
   // Where the card detail view's advance button moves a card, keyed by its

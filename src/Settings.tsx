@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { BACKLOG_MATCH, CLAUDE_MATCH, TODO_MATCH, nextColumn } from "./columns";
+import { BACKLOG_MATCH, CLAUDE_MATCH, NO_COLUMN_COLOR, TODO_MATCH, columnColor, defaultColumnColor, nextColumn } from "./columns";
 import { loadVercelProjects } from "./api";
-import { COLORS } from "./colors";
+import { COLORS, COLUMN_COLORS, textOn } from "./colors";
 import { COLUMN_LAYOUTS, COLUMN_WIDTHS, DENSITIES } from "./density";
 import type { ColumnLayout, ColumnWidth, Density } from "./density";
 import { DEFAULT_DUE_THRESHOLDS } from "./Due";
@@ -36,6 +36,8 @@ export function Settings({
   onSetFocusColumn,
   nextColumns,
   onSetNextColumn,
+  columnColors,
+  onSetColumnColor,
   dueThresholds,
   onSetDueThresholds,
   hiddenRepos,
@@ -75,6 +77,9 @@ export function Settings({
   nextColumns: Record<string, string>;
   // A column name, "" for none, or undefined for the next column on the board.
   onSetNextColumn: (column: string, target: string | undefined) => void;
+  columnColors: Record<string, string>;
+  // A "#rrggbb" color, "none" for no color, or undefined for the default.
+  onSetColumnColor: (column: string, color: string | undefined) => void;
   dueThresholds?: DueThresholds;
   onSetDueThresholds: (t: DueThresholds) => void;
   hiddenRepos: string[];
@@ -182,6 +187,12 @@ export function Settings({
           </form>
         </section>
 
+        <ColumnColors
+          // The suggestions column lives in its own popover, not on the board.
+          columns={columns.filter((c) => !CLAUDE_MATCH.test(c))}
+          colors={columnColors}
+          onSet={onSetColumnColor}
+        />
         <NextColumns columns={columns} nextColumns={nextColumns} onSet={onSetNextColumn} />
         <ColumnPicker
           title="Highlighted columns"
@@ -333,6 +344,88 @@ function NextColumns({
                 <option value="">None</option>
               </select>
             </label>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+// Each board column's color: a preset, a custom color, or none. A column left
+// alone gets a default from its name, and Reset goes back to it.
+function ColumnColors({
+  columns,
+  colors,
+  onSet,
+}: {
+  columns: string[];
+  colors: Record<string, string>;
+  onSet: (column: string, color: string | undefined) => void;
+}) {
+  const { m } = useMask();
+  return (
+    <section className="settings-section">
+      <h3>Column colors</h3>
+      <p className="hint">
+        A column's header is drawn in its color and its body in a lighter tint, so columns are easy
+        to tell apart. Header text turns black or white to stay readable. Columns you haven't set
+        get a color from their name.
+      </p>
+      {columns.map((col, i) => {
+        const current = columnColor(col, i, colors);
+        const isSet = colors[col] !== undefined;
+        const custom = current && !COLUMN_COLORS.some((c) => c.value === current) ? current : undefined;
+        const name = m("columnNames", col);
+        return (
+          <div className="settings-row" key={col}>
+            <div className="settings-row-main settings-column-color">
+              <span className="settings-name">{name}</span>
+              {isSet && (
+                <button
+                  type="button"
+                  className="btn ghost settings-reset"
+                  onClick={() => onSet(col, undefined)}
+                  title={`Back to the default color for ${name}`}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            <div className="color-swatches small" role="radiogroup" aria-label={`Color for ${name}`}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!current}
+                className={`swatch none${!current ? " selected" : ""}`}
+                title="None"
+                onClick={() => onSet(col, NO_COLUMN_COLOR)}
+              />
+              {COLUMN_COLORS.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={current === c.value}
+                  className={`swatch${current === c.value ? " selected" : ""}`}
+                  style={{ background: c.value }}
+                  title={c.value === defaultColumnColor(col, i) ? `${c.name} (default)` : c.name}
+                  onClick={() => onSet(col, c.value)}
+                />
+              ))}
+              {/* Any color, from the system picker. Shows the chosen color once set. */}
+              <label
+                className={`swatch custom${custom ? " selected" : ""}`}
+                style={custom ? { background: custom, color: textOn(custom) } : undefined}
+                title="Custom color"
+              >
+                <input
+                  type="color"
+                  value={current ?? defaultColumnColor(col, i)}
+                  onChange={(e) => onSet(col, e.target.value)}
+                  aria-label={`Custom color for ${name}`}
+                />
+              </label>
+            </div>
           </div>
         );
       })}

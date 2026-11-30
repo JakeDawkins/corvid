@@ -201,6 +201,34 @@ body {
 }
 .column-head .toggle-archived:hover { color: var(--text); border-color: var(--accent); }
 
+/* Settings > Column colors. The head is drawn in the column's color (--col)
+   with black or white text picked for contrast (--col-text). The body and
+   border are the color mixed into the theme's panel and border colors, so the
+   tint stays toned down and follows the theme. */
+.column.colored {
+  background: color-mix(in srgb, var(--col) 11%, var(--panel));
+  border-color: color-mix(in srgb, var(--col) 40%, var(--border));
+}
+:root[data-theme="light"] .column.colored {
+  background: color-mix(in srgb, var(--col) 13%, var(--panel));
+  border-color: color-mix(in srgb, var(--col) 55%, var(--border));
+}
+.column.colored.droppable { border-color: var(--accent); }
+.column.colored > .column-head {
+  background: var(--col);
+  color: var(--col-text);
+  border-bottom-color: transparent;
+  /* Inside the column's 1px border, so 1px less than its radius. */
+  border-radius: 9px 9px 0 0;
+}
+.column.colored > .column-head .count,
+.column.colored > .column-head .add { color: inherit; opacity: 0.7; }
+.column.colored > .column-head .add:hover { color: inherit; opacity: 1; }
+.column-lane.colored {
+  background: color-mix(in srgb, var(--col) 7%, transparent);
+  border-color: color-mix(in srgb, var(--col) 22%, transparent);
+}
+
 /* Settings > Column layout > Wrap. A column's cards are laid out by Masonry
    (src/Masonry.tsx), which positions each card absolutely and sizes the list,
    so the column grows sideways into extra lanes instead of scrolling. Columns
@@ -1222,6 +1250,30 @@ select {
 }
 .settings-color { align-items: center; }
 .settings-color .swatch { flex: none; cursor: default; }
+/* Settings > Column colors: the column name, then its swatches. */
+.settings-column-color { align-items: center; min-height: 26px; }
+.settings-column-color .settings-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-reset { padding: 2px 8px; font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.settings-reset:hover { color: var(--text); }
+.color-swatches.small { gap: 6px; }
+.color-swatches.small .swatch { width: 20px; height: 20px; }
+.color-swatches.small .swatch.none::after { left: 9px; }
+/* The custom color swatch: a color wheel until a custom color is picked. The
+   native color input covers it, invisible, so a click opens the picker. */
+.swatch.custom {
+  position: relative;
+  background: conic-gradient(#e5484d, #ffb224, #30a46c, #12a594, #3b9eff, #8e4ec6, #e93d82, #e5484d);
+}
+.swatch.custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
 .btn.danger:disabled { color: var(--muted); cursor: not-allowed; }
 .settings-details { margin-top: 10px; }
 .settings-details summary { cursor: pointer; color: var(--muted); font-size: calc(12px * var(--text-scale)); margin-bottom: 8px; }

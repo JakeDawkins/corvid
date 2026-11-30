@@ -23,3 +23,22 @@ export function textOn(hex: string): string {
   const contrastWhite = 1.05 / (L + 0.05);
   return contrastBlack >= contrastWhite ? "#000" : "#fff";
 }
+
+// Preset column colors, offered in Settings > Column colors. The card presets
+// plus a gray and a teal, so every common column role has a distinct hue.
+export const COLUMN_COLORS: { name: string; value: string }[] = [
+  { name: "Gray", value: "#8b8d98" },
+  { name: "Red", value: "#e5484d" },
+  { name: "Orange", value: "#f76b15" },
+  { name: "Yellow", value: "#ffb224" },
+  { name: "Green", value: "#30a46c" },
+  { name: "Teal", value: "#12a594" },
+  { name: "Blue", value: "#3b9eff" },
+  { name: "Purple", value: "#8e4ec6" },
+  { name: "Pink", value: "#e93d82" },
+];
+
+// A "#rrggbb" color, the only form textOn() and the color picker handle.
+export function isHexColor(value: string | undefined): value is string {
+  return !!value && /^#[0-9a-f]{6}$/i.test(value);
+}
