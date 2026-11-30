@@ -207,7 +207,7 @@ body {
    must not shrink below that width when the board overflows. */
 .board.wrap .column { width: auto; flex: none; }
 .board.wrap .column-lane { flex: none; }
-.cards.masonry { display: block; position: relative; }
+.cards.masonry { display: block; position: relative; overflow: hidden; }
 .cards.masonry > * { position: absolute; }
 
 /* Far-right virtual column that collects archived cards. */

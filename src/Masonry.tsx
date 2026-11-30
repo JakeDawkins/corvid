@@ -11,7 +11,8 @@ import type { ReactNode } from "react";
 // Cards are positioned absolutely rather than moved between lane elements, so
 // they aren't remounted when they change lane. Layout reruns whenever a card,
 // the list or the column's container resizes (a card added, the window
-// resized). If even the tallest single card doesn't fit, the list scrolls.
+// resized). The list never scrolls sideways, and scrolls down only when a single
+// card is taller than the column's space, so no scrollbars show otherwise.
 export function Masonry({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -32,14 +33,16 @@ export function Masonry({ children }: { children: ReactNode }) {
       // One lane's width: a one-lane column's width less its border and padding.
       const laneWidth = parseFloat(colCs.getPropertyValue("--column-width")) - border - 2 * padX;
       for (const item of items) item.style.width = `${laneWidth}px`;
-      const heights = items.map((item) => item.offsetHeight);
+      // Fractional heights: rounding them down would leave the list a fraction
+      // of a pixel short of its cards.
+      const heights = items.map((item) => item.getBoundingClientRect().height);
 
       // Height the list can take: the column's container, less the column's
       // own header and border, less the list's padding.
       const contCs = getComputedStyle(container);
       const columnMax =
         container.clientHeight - (parseFloat(contCs.paddingTop) || 0) - (parseFloat(contCs.paddingBottom) || 0);
-      const chrome = column.offsetHeight - el.offsetHeight;
+      const chrome = column.getBoundingClientRect().height - el.getBoundingClientRect().height;
       const maxHeight = columnMax - chrome - 2 * padY;
 
       // Fewest lanes whose tallest lane fits; if none fits, the fewest that
@@ -66,8 +69,14 @@ export function Masonry({ children }: { children: ReactNode }) {
         item.style.left = `${padX + best.laneOf[i] * (laneWidth + gap)}px`;
         item.style.top = `${padY + best.tops[i]}px`;
       });
-      el.style.width = `${best.lanes * laneWidth + (best.lanes - 1) * gap + 2 * padX}px`;
+      const width = best.lanes * laneWidth + (best.lanes - 1) * gap + 2 * padX;
       el.style.height = `${best.height + 2 * padY}px`;
+      // Half a pixel of slack for rounding in the column's own height. When it
+      // does scroll, widen the list by the scrollbar so it doesn't cover cards.
+      const scrolls = best.height > maxHeight + 0.5;
+      el.style.overflowY = scrolls ? "auto" : "hidden";
+      el.style.width = `${width}px`;
+      if (scrolls) el.style.width = `${width + el.offsetWidth - el.clientWidth}px`;
     };
 
     place();
