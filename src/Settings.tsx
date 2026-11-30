@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { BACKLOG_MATCH, CLAUDE_MATCH, TODO_MATCH, nextColumn } from "./columns";
 import { loadVercelProjects } from "./api";
 import { COLORS } from "./colors";
-import { COLUMN_WIDTHS, DENSITIES } from "./density";
-import type { ColumnWidth, Density } from "./density";
+import { COLUMN_LAYOUTS, COLUMN_WIDTHS, DENSITIES } from "./density";
+import type { ColumnLayout, ColumnWidth, Density } from "./density";
 import { DEFAULT_DUE_THRESHOLDS } from "./Due";
 import { hasName } from "./links";
 import { MASK_CATEGORIES, categoryOn, useMask } from "./mask";
@@ -53,6 +53,8 @@ export function Settings({
   onSetDensity,
   columnWidth,
   onSetColumnWidth,
+  columnLayout,
+  onSetColumnLayout,
   onExport,
   onImport,
   onClose,
@@ -91,6 +93,8 @@ export function Settings({
   onSetDensity: (d: Density) => void;
   columnWidth: ColumnWidth;
   onSetColumnWidth: (w: ColumnWidth) => void;
+  columnLayout: ColumnLayout;
+  onSetColumnLayout: (l: ColumnLayout) => void;
   onExport: () => void;
   // Replaces the whole board with the file's contents.
   onImport: (file: File) => void;
@@ -120,6 +124,17 @@ export function Settings({
             options={COLUMN_WIDTHS}
             value={columnWidth}
             onChange={onSetColumnWidth}
+          />
+          <p className="hint settings-subhint">
+            Scroll keeps each column one card wide and scrolls its cards. Wrap spreads a column's
+            cards into side-by-side lanes when they don't fit the height, in order from left to right,
+            then down.
+          </p>
+          <Segmented
+            label="Column layout"
+            options={COLUMN_LAYOUTS}
+            value={columnLayout}
+            onChange={onSetColumnLayout}
           />
         </section>
 

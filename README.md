@@ -51,6 +51,9 @@ npm run build && npm start   # http://localhost:8787
   Settings > Highlighted columns sets any column in a full-height lane so it stands out.
   The crosshair button in the header focuses the board on the columns selected in
   Settings > Focused columns, hiding the rest.
+  Settings > Column layout > Wrap spreads a column's cards into side-by-side lanes
+  when they don't fit the height, instead of scrolling them, keeping card order
+  left to right, then down.
 - **Card details**: clicking a card opens it as a detail view, with everything
   editable in place: click the title, notes, or a link's label or URL to change
   it. Linked PRs and Linear items show their live status (refreshed when the

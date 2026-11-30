@@ -22,7 +22,8 @@ import { ArchiveIcon, CheckIcon, IdCardIcon, UnarchiveIcon } from "./icons";
 import { BACKLOG_MATCH, CLAUDE_MATCH, TODO_MATCH, nextColumn } from "./columns";
 import { MaskContext, makeMask, useMaskSettings } from "./mask";
 import { arrows } from "./arrows";
-import { useColumnWidth, useDensity } from "./density";
+import { useColumnLayout, useColumnWidth, useDensity } from "./density";
+import { Masonry } from "./Masonry";
 import { useTheme } from "./theme";
 import { readSession, useSessionState, writeSession } from "./session";
 
@@ -106,6 +107,7 @@ export default function App() {
   const [theme, setTheme] = useTheme();
   const [density, setDensity] = useDensity();
   const [columnWidth, setColumnWidth] = useColumnWidth();
+  const [columnLayout, setColumnLayout] = useColumnLayout();
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The open card editor's close-and-save, set by CardEditor.
@@ -766,6 +768,15 @@ export default function App() {
   const isLoud = (card: Card) =>
     !card.hidden && !!data.needsYouColumns?.includes(card.column);
 
+  // A board column's cards: one scrolling stack, or with Settings > Column
+  // layout > Wrap, spread into side-by-side lanes when they don't fit the height.
+  const cardList = (cards: Card[]) =>
+    columnLayout === "wrap" ? (
+      <Masonry>{cards.map(renderCard)}</Masonry>
+    ) : (
+      <div className="cards">{cards.map(renderCard)}</div>
+    );
+
   const renderCard = (card: Card) => {
     // Group the flat link list by kind for display: Linear lines, then PR lines
     // (merged sorted to the bottom), then misc links. Linear items' resources
@@ -1110,7 +1121,7 @@ export default function App() {
         </aside>
       )}
       <div
-        className="board"
+        className={`board${columnLayout === "wrap" ? " wrap" : ""}`}
         ref={boardRef}
         onScroll={(e) => writeSession("boardScroll", e.currentTarget.scrollLeft)}
       >
@@ -1133,9 +1144,7 @@ export default function App() {
                   +
                 </button>
               </div>
-              <div className="cards">
-                {(cardsByColumn[col] ?? []).map(renderCard)}
-              </div>
+              {cardList(cardsByColumn[col] ?? [])}
             </div>
           );
           // A highlighted column sits in a full-height lane behind it.
@@ -1170,7 +1179,7 @@ export default function App() {
               </button>
             </div>
             {showArchived && (
-              <div className="cards">{archivedCards.map(renderCard)}</div>
+              cardList(archivedCards)
             )}
           </div>
         )}
@@ -1240,6 +1249,8 @@ export default function App() {
           onSetDensity={setDensity}
           columnWidth={columnWidth}
           onSetColumnWidth={setColumnWidth}
+          columnLayout={columnLayout}
+          onSetColumnLayout={setColumnLayout}
           onExport={exportJson}
           onImport={importJson}
           onClose={() => setShowSettings(false)}
