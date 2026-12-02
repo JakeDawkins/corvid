@@ -237,6 +237,20 @@ body {
 .board.wrap .column-lane { flex: none; }
 .cards.masonry { display: block; position: relative; overflow: hidden; }
 .cards.masonry > * { position: absolute; }
+/* Wrap columns run edge to edge: full height, no gaps, square corners, split
+   by a 1px divider. More padding inside makes up for the lost spacing. */
+.board.wrap { gap: 0; padding: 0; align-items: stretch; }
+.board.wrap > .column {
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+  max-height: none;
+  --wrap-pad: calc(var(--cards-gap) + 6px);
+}
+.board.wrap > .column > .column-head { padding: 12px var(--wrap-pad); border-radius: 0; }
+.board.wrap > .column > .cards.masonry { padding: var(--wrap-pad); }
+/* A highlighted column's lane runs edge to edge too, its column filling it. */
+.board.wrap .column-lane { margin: 0; border-radius: 0; border-width: 0 1px 0 0; }
+.board.wrap .column-lane > .column { flex: 1; }
 
 /* Far-right virtual column that collects archived cards. */
 .archived-column { background: var(--panel-2); }

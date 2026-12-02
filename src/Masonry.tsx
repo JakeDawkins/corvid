@@ -38,11 +38,16 @@ export function Masonry({ children }: { children: ReactNode }) {
       const heights = items.map((item) => item.getBoundingClientRect().height);
 
       // Height the list can take: the column's container, less the column's
-      // own header and border, less the list's padding.
+      // own header and border, less the list's padding. The chrome is summed
+      // from the column's other children, not taken from the column's height,
+      // since a column stretched to the board's height is taller than them.
       const contCs = getComputedStyle(container);
       const columnMax =
         container.clientHeight - (parseFloat(contCs.paddingTop) || 0) - (parseFloat(contCs.paddingBottom) || 0);
-      const chrome = column.getBoundingClientRect().height - el.getBoundingClientRect().height;
+      let chrome = (parseFloat(colCs.borderTopWidth) || 0) + (parseFloat(colCs.borderBottomWidth) || 0);
+      for (const child of Array.from(column.children)) {
+        if (child !== el) chrome += child.getBoundingClientRect().height;
+      }
       const maxHeight = columnMax - chrome - 2 * padY;
 
       // Fewest lanes whose tallest lane fits; if none fits, the fewest that
