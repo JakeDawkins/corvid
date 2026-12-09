@@ -242,6 +242,19 @@ on everything else. Otherwise, do it yourself:
 Starting, changing allocation of, or shipping an experiment is a human gate.
 Flag it in the user's next steps; never do it yourself.
 
+**Tell analytics it's ready for metrics.** However the experiment was created,
+once it's in Setup and the code that assigns it is on a preview, draft the
+message telling analytics they can set up its metrics. If the
+`metrics-handoff` skill is installed, follow its format. Otherwise draft one
+line naming the experiment, with its Statsig setup link and the Linear project
+or issue link, saying it's ready for metrics. Tag the analyst who is a member of
+the Linear project or named in the spec, and leave the tag out if there isn't
+one. Like the QA handoff, it's a draft
+the user sends: add it to the user's next steps and the card's flag, and track
+it as an item in the state file. On each poll, search Slack for the user's
+message about it (the experiment id, or its Statsig or Linear link). Keep it in
+every notification until the user says it's sent or that message turns up.
+
 **Test overrides.** To see a specific group in the browser, add your test
 user's id to that group's overrides. Don't override real customers.
 
