@@ -16,10 +16,13 @@ import { Deployments } from "./Deployments";
 import { Settings } from "./Settings";
 import { Search } from "./Search";
 import { NeedsYouBanner } from "./NeedsYou";
-import { byArchivedAt, editCard, stamp } from "./cards";
+import { byArchivedAt, editCard, isTask, isTaskDone, stamp } from "./cards";
+import { parseSteps, withoutSteps } from "./checklist";
+import { KindFilterPicker, TaskCheck } from "./Kind";
+import type { KindFilter } from "./Kind";
 import { ClaudeLogo } from "./ClaudeLogo";
 import { ArchiveIcon, CheckIcon, IdCardIcon, UnarchiveIcon } from "./icons";
-import { BACKLOG_MATCH, CLAUDE_MATCH, TODO_MATCH, columnColor, nextColumn } from "./columns";
+import { BACKLOG_MATCH, CLAUDE_MATCH, DONE_MATCH, TODO_MATCH, columnColor, nextColumn } from "./columns";
 import { textOn } from "./colors";
 import { MaskContext, makeMask, useMaskSettings } from "./mask";
 import { arrows } from "./arrows";
@@ -78,6 +81,8 @@ export default function App() {
   const [showArchived, setShowArchived] = useSessionState("showArchived", false);
   // Focus mode shows only the columns picked in Settings > Focused columns.
   const [focusMode, setFocusMode] = useSessionState("focusMode", false);
+  // Header filter: all cards, or just projects or tasks.
+  const [kindFilter, setKindFilter] = useSessionState<KindFilter>("kindFilter", "all");
   const [refreshing, setRefreshing] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
   const [editing, setEditing] = useState<Card | null>(null);
@@ -317,6 +322,24 @@ export default function App() {
     }));
   }
 
+  // Tick a task off: it moves to the Done column (or is archived if there is
+  // none), and any "Needs you" flag is cleared. Unticking puts it back where
+  // it was, or in Todo if that isn't known (after a reload).
+  const doneFrom = useRef<Record<string, string>>({});
+  function toggleTaskDone(card: Card) {
+    if (!isTaskDone(card)) {
+      doneFrom.current[card.id] = card.column;
+      if (card.needsYou) clearNeedsYou(card.id);
+      moveCard(card.id, doneColumn ?? ARCHIVED_COL);
+    } else {
+      const from = doneFrom.current[card.id];
+      const back =
+        from && data.columns.includes(from) ? from : DONE_MATCH.test(card.column) ? quickAddColumn : card.column;
+      if (back) moveCard(card.id, back);
+    }
+    flashCard(card.id);
+  }
+
   // Rename a column in place, moving its cards (archived ones included) with it.
   function renameColumn(from: string, to: string) {
     setData((d) => ({
@@ -477,8 +500,8 @@ export default function App() {
     });
   }
 
-  // Quick-create a card from any pasted link, at the top of the Todo column,
-  // and flash it. PRs and Linear items start with their resolved title and
+  // Quick-create a card at the top of the Todo column and flash it: a project
+  // from any pasted link, or a task from plain text. For links, PRs and Linear items start with their resolved title and
   // pre-cached status; other links, or ones that can't be resolved, start
   // with a placeholder title like "Slack link" to rename later. A Markdown
   // link's text is used as the title and label instead.
@@ -486,13 +509,30 @@ export default function App() {
     const text = quickLink.trim();
     if (!text || quickBusy) return;
     const link = parseLink(text);
+    const column = quickAddColumn;
+    if (!column) return;
     if (!link) {
-      setQuickError("That doesn't look like a link.");
+      // A broken URL is a mistake, not a task title.
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+        setQuickError("That doesn't look like a link.");
+        return;
+      }
+      const task = stamp(undefined, {
+        id: crypto.randomUUID(),
+        title: text,
+        kind: "task",
+        column,
+        hidden: false,
+        links: [],
+      });
+      setData((d) => ({ ...d, cards: insertAtColumnTop(d.cards, task) }));
+      if (kindFilter === "project") setKindFilter("all");
+      flashCard(task.id);
+      scrollToCard.current = task.id;
+      setQuickLink("");
       return;
     }
     const { url, label } = link;
-    const column = quickAddColumn;
-    if (!column) return;
     setQuickBusy(true);
     setQuickError(null);
     try {
@@ -517,6 +557,7 @@ export default function App() {
           },
         },
       }));
+      if (kindFilter === "task") setKindFilter("all");
       flashCard(card.id);
       scrollToCard.current = card.id;
       setQuickLink("");
@@ -590,6 +631,8 @@ export default function App() {
     setEditing({
       id: crypto.randomUUID(),
       title: "",
+      // While only tasks are shown, a new card is one.
+      kind: kindFilter === "task" ? "task" : undefined,
       column,
       hidden: false,
       links: [],
@@ -630,6 +673,7 @@ export default function App() {
   );
   // Quick-add target: the Todo column, falling back to the inbox's.
   const quickAddColumn = data.columns.find((c) => TODO_MATCH.test(c)) ?? backlogColumn;
+  const doneColumn = data.columns.find((c) => DONE_MATCH.test(c));
   // The "Suggested by Claude" column, surfaced via its own toolbar popover, and
   // the remaining columns that render on the board.
   const claudeColumn = useMemo(
@@ -687,7 +731,9 @@ export default function App() {
     () => data.cards.filter((c) => c.hidden).sort(byArchivedAt),
     [data],
   );
-  const archivedCount = archivedCards.length;
+  // Cards passing the header's kind filter.
+  const shown = (cards: Card[] = []) =>
+    kindFilter === "all" ? cards : cards.filter((c) => isTask(c) === (kindFilter === "task"));
   const claudeCount = claudeColumn
     ? cardsByColumn[claudeColumn]?.length ?? 0
     : 0;
@@ -770,6 +816,7 @@ export default function App() {
     const card = data.cards.find((c) => c.id === id);
     if (!card) return;
     if (card.hidden) setShowArchived(true);
+    if (!shown([card]).length) setKindFilter("all");
     if (focused && (card.hidden || !focusColumns.includes(card.column))) setFocusMode(false);
     flashCard(id);
     requestAnimationFrame(() =>
@@ -832,6 +879,17 @@ export default function App() {
     }
     const tag = card.color ? data.colorTags?.[card.color] : undefined;
     const loud = !!card.needsYou && isLoud(card);
+    // Tasks show no size or project context, even if they have them from when
+    // they were a project.
+    const task = isTask(card);
+    const complexity = task ? undefined : card.complexity;
+    const hasContext = !task && !!contexts[card.id];
+    // A task with a checklist shows its progress and next step instead of its
+    // notes. With every step ticked, the rest of the notes come back, so the
+    // result an agent added shows.
+    const steps = task ? parseSteps(card.notes) : [];
+    const nextStep = steps.find((s) => !s.done);
+    const notes = steps.length ? withoutSteps(card.notes) : card.notes;
 
     return (
     <div
@@ -839,12 +897,13 @@ export default function App() {
       ref={(el) => {
         cardRefs.current[card.id] = el;
       }}
-      className={`card${dragItem ? " link-target" : ""}${
+      className={`card${task ? ` task${isTaskDone(card) ? " done" : ""}` : ""}${dragItem ? " link-target" : ""}${
         dragOverId === card.id ? " drop-before" : ""
       }${highlightId === card.id ? " highlight" : ""}`}
       style={
+        // A task shows its color on its checkbox rather than the stripe.
         card.color
-          ? ({ borderLeftColor: card.color, "--card-color": card.color } as CSSProperties)
+          ? ({ borderLeftColor: task ? undefined : card.color, "--card-color": card.color } as CSSProperties)
           : undefined
       }
       // Clicking anywhere on the card opens it, except links and buttons, which
@@ -884,6 +943,7 @@ export default function App() {
       }}
     >
       <div className="card-title-row">
+        {task && <TaskCheck done={isTaskDone(card)} onToggle={() => toggleTaskDone(card)} />}
         <span
           className="card-title"
           role="button"
@@ -920,7 +980,13 @@ export default function App() {
         />
       )}
 
-      {card.notes && <NotesMarkdown text={m("cardNotes", card.notes)} clamp />}
+      {nextStep ? (
+        <div className="task-next" title={m("cardNotes", nextStep.text)}>
+          <span>Next</span> {m("cardNotes", nextStep.text)}
+        </div>
+      ) : (
+        notes && <NotesMarkdown text={m("cardNotes", notes)} clamp />
+      )}
 
       {linearUrls.length + prUrls.length > 0 && (
         <div className="status-lines">
@@ -942,10 +1008,11 @@ export default function App() {
       )}
 
       {(tag ||
-        card.complexity ||
+        complexity ||
+        steps.length > 0 ||
         card.dueDate ||
         !!card.threads?.length ||
-        contexts[card.id]) && (
+        hasContext) && (
         <div className="card-foot">
           {/* Tag, size and due date lead; threads follow on the
               same line and wrap below when they don't fit. The context button
@@ -956,15 +1023,20 @@ export default function App() {
                 {m("colorLabels", tag)}
               </span>
             )}
-            {card.complexity && <ComplexityBars value={card.complexity} color={card.color} />}
+            {complexity && <ComplexityBars value={complexity} color={card.color} />}
+            {steps.length > 0 && (
+              <span className="task-steps" title="Steps done">
+                {steps.filter((s) => s.done).length}/{steps.length} steps
+              </span>
+            )}
             {card.dueDate && (
-              <DueBadge date={card.dueDate} thresholds={data.dueThresholds} muted={card.hidden} />
+              <DueBadge date={card.dueDate} thresholds={data.dueThresholds} muted={card.hidden || (task && isTaskDone(card))} />
             )}
             {card.threads?.map((id) => (
               <ThreadBadge key={id} id={id} status={agents.threads?.[id]} compact />
             ))}
           </div>
-          {contexts[card.id] && (
+          {hasContext && (
             <button
               className="card-context"
               onClick={() => openContext(card.id)}
@@ -1002,7 +1074,7 @@ export default function App() {
         >
           <input
             type="text"
-            placeholder="Paste any link…"
+            placeholder="Paste a link or type a task…"
             value={quickLink}
             onChange={(e) => {
               setQuickLink(e.target.value);
@@ -1020,6 +1092,7 @@ export default function App() {
         </form>
         {quickError && <span className="hint error">{quickError}</span>}
         <div className="spacer" />
+        <KindFilterPicker value={kindFilter} onChange={setKindFilter} />
         <button
           className={`btn${showSearch ? " active" : ""}`}
           onClick={() => setShowSearch(true)}
@@ -1163,12 +1236,12 @@ export default function App() {
             >
               <div className="column-head">
                 <span>{m("columnNames", col)}</span>
-                <span className="count">{cardsByColumn[col]?.length ?? 0}</span>
+                <span className="count">{shown(cardsByColumn[col]).length}</span>
                 <button className="add" onClick={() => newCard(col)} title="Add card">
                   +
                 </button>
               </div>
-              {cardList(cardsByColumn[col] ?? [])}
+              {cardList(shown(cardsByColumn[col]))}
             </div>
           );
           // A highlighted column sits in a full-height lane behind it.
@@ -1193,7 +1266,7 @@ export default function App() {
           >
             <div className="column-head">
               <span>Archived</span>
-              <span className="count">{archivedCount}</span>
+              <span className="count">{shown(archivedCards).length}</span>
               <button
                 className="toggle-archived"
                 onClick={() => setShowArchived((v) => !v)}
@@ -1203,7 +1276,7 @@ export default function App() {
               </button>
             </div>
             {showArchived && (
-              cardList(archivedCards)
+              cardList(shown(archivedCards))
             )}
           </div>
         )}
@@ -1313,6 +1386,8 @@ export default function App() {
           key={editing.id}
           card={editing}
           columns={data.columns}
+          doneColumn={doneColumn}
+          todoColumn={quickAddColumn}
           nextColumnFor={(col) => nextColumn(data.columns, col, data.nextColumns)}
           colorTags={data.colorTags ?? {}}
           cache={cache}

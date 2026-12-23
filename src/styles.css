@@ -92,6 +92,12 @@ body {
 }
 .brand { display: flex; align-items: center; gap: 8px; }
 .brand-logo { width: 22px; height: 22px; fill: var(--accent); flex: none; }
+/* Every control in the header is as tall as its text fields (29px), whether it
+   holds text, an icon, or the kind filter. */
+.toolbar .btn,
+.toolbar .kind-segmented { height: 29px; }
+.toolbar .btn { display: inline-flex; align-items: center; padding-top: 0; padding-bottom: 0; }
+.toolbar .kind-segmented .segmented-option { padding-top: 0; padding-bottom: 0; font-size: calc(13px * var(--text-scale)); }
 .toolbar h1 { font-size: calc(16px * var(--text-scale)); margin: 0; font-weight: 600; letter-spacing: 0.2px; }
 .spacer { flex: 1; }
 .hint { color: var(--muted); font-size: calc(12px * var(--text-scale)); }
@@ -270,6 +276,55 @@ body {
   gap: var(--card-gap);
 }
 .card:active { cursor: grabbing; }
+
+/* Task cards: lighter than a project so the two read apart at a glance. A
+   checkbox instead of the color stripe, a see-through background, less padding,
+   and everything under the title lined up with it. */
+.card.task {
+  --task-indent: calc(15px * var(--text-scale) + 8px);
+  border-left-width: 1px;
+  background: color-mix(in srgb, var(--panel-2) 45%, transparent);
+  padding: calc(var(--card-pad) - 3px) calc(var(--card-pad) - 1px);
+  gap: 5px;
+}
+.card.task > :not(.card-title-row) { margin-left: var(--task-indent); }
+.card.task .card-title-row { gap: 8px; }
+.card.task .card-title { font-weight: 400; }
+.card.task .card-foot { padding-top: 0; border-top: none; }
+.card.task .notes-md { padding-left: 0; border-left: none; }
+.card.task .notes-md.clamped { max-height: 52px; }
+.card.task.done .card-title,
+.detail-title-row.done .detail-title { color: var(--muted); text-decoration: line-through; }
+.task-check {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: calc(15px * var(--text-scale));
+  height: calc(15px * var(--text-scale));
+  margin-top: calc(2px * var(--text-scale));
+  padding: 0;
+  color: transparent;
+  background: none;
+  border: 1.5px solid var(--card-color, var(--muted));
+  border-radius: 4px;
+  cursor: pointer;
+}
+/* A larger click target than the box itself. */
+.task-check::after { content: ""; position: absolute; inset: -7px; }
+.task-check:hover { color: var(--card-color, var(--muted)); }
+.task-check.done { color: #fff; background: var(--ok); border-color: var(--ok); }
+.task-check:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.task-next {
+  font-size: calc(12px * var(--text-scale));
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-next span { font-weight: 600; }
+.task-steps { display: inline-flex; align-items: center; white-space: nowrap; }
 .card.dim { opacity: 0.5; }
 /* Insertion indicator when dragging a card above another to reorder it. */
 .card.drop-before { box-shadow: 0 -3px 0 var(--accent); }
@@ -636,6 +691,9 @@ body {
 }
 .segmented-option:hover { color: var(--text); }
 .segmented-option.selected { background: var(--accent); color: #fff; }
+/* Project / Task switches, sized to the buttons beside them. */
+.kind-segmented { flex: none; }
+.kind-segmented .segmented-option { padding: 3px 10px; font-size: calc(12px * var(--text-scale)); }
 
 /* Size picker in the card editor. */
 /* Editor complexity picker: the card's meter, scaled up, with each bar a
@@ -851,6 +909,15 @@ select {
 }
 .detail-title:hover:not(:focus) { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .detail-title:focus { background: var(--panel-2); border-color: var(--accent); }
+.detail-title-row { display: flex; align-items: flex-start; }
+.detail-title-row .task-check {
+  width: calc(20px * var(--text-scale));
+  height: calc(20px * var(--text-scale));
+  margin: calc(18px * var(--text-scale)) 14px 0 0;
+  border-radius: 5px;
+}
+.detail-notes input[type="checkbox"]:enabled { cursor: pointer; }
+.detail-new { font-size: calc(13px * var(--text-scale)); color: var(--muted); }
 .detail-meta { display: flex; flex-wrap: wrap; gap: 0 40px; }
 .detail-section { margin-bottom: 18px; min-width: 0; }
 .detail-section h3 {
@@ -1353,6 +1420,8 @@ select {
   border-radius: 50%;
   background: var(--card-color, var(--border));
 }
+/* A task's dot is a small box, like its checkbox. */
+.search-hit-dot.task { border-radius: 2px; background: none; border: 1.5px solid var(--card-color, var(--muted)); }
 .search-hit-main { flex: 1; min-width: 0; }
 .search-hit-title,
 .search-hit-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, MutableRefObject } from "react";
-import type { AgentsStatus, Cache, Card, Link, NeedsYou, T3Project } from "./types";
+import type { AgentsStatus, Cache, Card, CardKind, Link, NeedsYou, T3Project } from "./types";
 import { cleanLink, linkKind, parseThreadId, pastedLink } from "./links";
 import { loadT3Projects, startT3Thread } from "./api";
 import { GenericLine, IssueLine, PrLine, ThreadBadge } from "./Badges";
@@ -8,6 +8,9 @@ import { ClaudeLogo } from "./ClaudeLogo";
 import { ArchiveIcon, CheckIcon, IdCardIcon, UnarchiveIcon } from "./icons";
 import { COLORS, textOn } from "./colors";
 import { ComplexityPicker } from "./Complexity";
+import { KindPicker, TaskCheck } from "./Kind";
+import { isTask, isTaskDone } from "./cards";
+import { parseSteps, toggleStep } from "./checklist";
 import { formatDueDate } from "./Due";
 import { NotesMarkdown } from "./Markdown";
 import { NeedsYouBanner } from "./NeedsYou";
@@ -38,25 +41,28 @@ function changedFields(prev: Card, next: Card): Partial<Card> {
   return changes;
 }
 
-// Build a paste-ready instruction for an AI agent to work on this card: the
-// task, its links (so the agent has full context), and standing instructions
-// to link its T3 Code thread and any PR it opens back
-// to this card (by id) on the Corvid board, and to flag the card when it's
-// waiting on the user.
-// `instructions`: the user's own guidance typed in the Copy prompt dialog. It
-// goes near the top, marked as overriding everything else in the prompt.
-function buildAgentPrompt(card: Card, instructions = ""): string {
+// What the two agent prompts share: the card itself, the user's own guidance
+// typed in the Copy prompt dialog (marked as overriding everything else), notes
+// and links, and linking the T3 Code thread back to the card.
+function promptHead(card: Card, instructions: string): string[] {
+  const task = isTask(card);
   const lines: string[] = [];
-  lines.push("Work on the following task from my Corvid board.");
+  lines.push(
+    task
+      ? "Do the following task from my Corvid board. It's one small, self-contained thing to do, not a project."
+      : "Work on the following task from my Corvid board.",
+  );
   lines.push("");
   lines.push(`Task: ${card.title.trim() || "(untitled)"}`);
   lines.push(`Card ID: ${card.id}`);
-  if (card.complexity) lines.push(`Estimated complexity: ${card.complexity}`);
+  if (card.complexity && !task) lines.push(`Estimated complexity: ${card.complexity}`);
   if (card.dueDate) lines.push(`Due: ${formatDueDate(card.dueDate)}`);
   if (instructions.trim()) {
     lines.push("");
     lines.push(
-      "IMPORTANT: My instructions for this task. They take priority over the ticket, the card notes, the project context, and any linked resource. Where they disagree, follow these, and update the project context to match.",
+      task
+        ? "IMPORTANT: My instructions for this task. They take priority over the card notes and any linked resource."
+        : "IMPORTANT: My instructions for this task. They take priority over the ticket, the card notes, the project context, and any linked resource. Where they disagree, follow these, and update the project context to match.",
     );
     lines.push(instructions.trim());
   }
@@ -78,9 +84,72 @@ function buildAgentPrompt(card: Card, instructions = ""): string {
   lines.push(
     `Before you start, link your T3 Code thread to this card so the board shows when you're working on it: with the corvid skill, run \`link-thread ${card.id}\` (it finds the thread working in the current directory, or pass your thread id). It does nothing if the card already has that thread.`,
   );
+  return lines;
+}
+
+// Standing instructions both kinds of card get.
+const LINEAR_IN_PROGRESS =
+  "When you start work, mark this task's Linear issue and Linear project (from the links, notes, or ticket) as In Progress: move the issue to its team's In Progress state and set the project's status to In Progress. Only move ones that haven't started yet (triage, backlog, todo, or planned). Leave anything already in progress, in review, done, or canceled where it is.";
+const watchAndFix = (kind: CardKind) =>
+  `Work on this autonomously with the watch-and-fix skill: build it, draft the QA handoff for me, then watch Slack, the GitHub PRs, and Linear for QA and review feedback and fix what's relevant until the ${kind} is done. If the change should ship behind a Statsig experiment and none exists yet, set one up following the conventions of other experiments on the same surface. Before naming it, check the spec (its document properties first, then its body) for a Statsig experiment name, and if it has one, use that exact name. Test UI changes in a browser (the skill covers both).`;
+const NEVER_MESSAGE =
+  "Never send a Slack message, Linear comment, or GitHub comment to a real person unless I ask you to. Draft it and flag this card instead.";
+
+// Build a paste-ready instruction for an AI agent to work on this card.
+function buildAgentPrompt(card: Card, instructions = ""): string {
+  return isTask(card) ? buildTaskPrompt(card, instructions) : buildProjectPrompt(card, instructions);
+}
+
+// A task: do the one thing and report the result. The watch-and-fix skill is only
+// for tasks that change code. It has no project context, and the user ticks it off.
+function buildTaskPrompt(card: Card, instructions: string): string {
+  const lines = promptHead(card, instructions);
+  const flag = (reason: string, action: string) =>
+    `\`needs-you ${card.id} --reason "${reason}" --action "${action}"\``;
   lines.push("");
   lines.push(
-    "When you start work, mark this task's Linear issue and Linear project (from the links, notes, or ticket) as In Progress: move the issue to its team's In Progress state and set the project's status to In Progress. Only move ones that haven't started yet (triage, backlog, todo, or planned). Leave anything already in progress, in review, done, or canceled where it is.",
+    LINEAR_IN_PROGRESS,
+  );
+  lines.push("");
+  lines.push(
+    "Do what's asked and no more. Tasks have no project context, so don't create one, and skip any step in a skill that reads or updates it.",
+  );
+  lines.push("");
+  lines.push(
+    "The result may not be code. For a question or an investigation, give the answer first, then the evidence with links.",
+  );
+  if (parseSteps(card.notes).length) {
+    lines.push("");
+    lines.push(`The notes have a checklist. Tick each step off as you finish it: \`check ${card.id} <step number>\`.`);
+  }
+  lines.push("");
+  lines.push(
+    `When you finish, add the result to the card in one or two sentences (\`set ${card.id} --append-notes "Result: ..."\`) and flag it for me: ${flag("Result ready", "Read it in the thread, then tick the task off")}. I tick tasks off myself, so don't move the card to Done.`,
+  );
+  lines.push("");
+  lines.push(
+    `If you're blocked on me, flag the card the same way with what you need. If this turns out to be bigger than a task (several pull requests, a product decision, a rollout), stop and tell me what you found: ${flag("Bigger than a task", "Decide in the thread if it's a project")}. Clear the flag when you resume: \`clear-needs-you ${card.id}\`.`,
+  );
+  lines.push("");
+  lines.push(
+    "If the task needs no code change (an investigation or a question, for example), don't use the watch-and-fix skill. Do the work, report the result as above, and stop.",
+  );
+  lines.push("");
+  lines.push(
+    `If it does need a code change, make the smallest one that works and add the URL of any pull request you open to this card. ${watchAndFix("task")}`,
+  );
+  lines.push("");
+  lines.push(NEVER_MESSAGE);
+  return lines.join("\n");
+}
+
+// A project: keep its shared context, and see it through QA and review with the
+// watch-and-fix skill, flagging the card when it's waiting on the user.
+function buildProjectPrompt(card: Card, instructions: string): string {
+  const lines = promptHead(card, instructions);
+  lines.push("");
+  lines.push(
+    LINEAR_IN_PROGRESS,
   );
   lines.push("");
   lines.push(
@@ -100,7 +169,7 @@ function buildAgentPrompt(card: Card, instructions = ""): string {
   );
   lines.push("");
   lines.push(
-    "Work on this autonomously with the watch-and-fix skill: build it, draft the QA handoff for me, then watch Slack, the GitHub PRs, and Linear for QA and review feedback and fix what's relevant until the project is done. If the change should ship behind a Statsig experiment and none exists yet, set one up following the conventions of other experiments on the same surface. Before naming it, check the spec (its document properties first, then its body) for a Statsig experiment name, and if it has one, use that exact name. Test UI changes in a browser (the skill covers both). Never send a Slack message, Linear comment, or GitHub comment to a real person unless I ask you to. Draft it and flag this card instead.",
+    `${watchAndFix("project")} ${NEVER_MESSAGE}`,
   );
   return lines.join("\n");
 }
@@ -298,6 +367,8 @@ function useAutosize(ref: React.RefObject<HTMLTextAreaElement>, value: string) {
 export function CardEditor({
   card,
   columns,
+  doneColumn,
+  todoColumn,
   nextColumnFor,
   colorTags,
   cache,
@@ -317,6 +388,10 @@ export function CardEditor({
 }: {
   card: Card;
   columns: string[];
+  // Where ticking a task off moves it (archiving it if there's no Done column),
+  // and where unticking it does if it was already done when opened.
+  doneColumn?: string;
+  todoColumn?: string;
   // The column the advance button moves a card in `column` to, if any.
   nextColumnFor: (column: string) => string | undefined;
   colorTags: Record<string, string>;
@@ -407,6 +482,8 @@ export function CardEditor({
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const threads = draft.threads ?? [];
   const next = nextColumnFor(draft.column);
+  const task = isTask(draft);
+  const done = isTaskDone(draft);
 
   // Show current PR/Linear status rather than whatever the last refresh left.
   useEffect(() => {
@@ -687,6 +764,19 @@ export function CardEditor({
     else onSave(changedFields(card, { ...finalCard(), hidden: true }));
   }
 
+  // Ticking a task off keeps the card open, like changing its column does, and
+  // clears a "Needs you" flag as on the board.
+  function toggleDone() {
+    if (!done) {
+      if (needsYou) onClearNeedsYou();
+      if (doneColumn) set("column", doneColumn);
+      else set("hidden", true);
+      return;
+    }
+    const wasDone = isTaskDone({ ...card, hidden: false });
+    setDraft((d) => ({ ...d, hidden: false, column: wasDone ? todoColumn ?? d.column : card.column }));
+  }
+
   function openContext() {
     close();
     onOpenContext?.();
@@ -708,8 +798,10 @@ export function CardEditor({
       >
         <div className="modal-head">
           <div className="detail-column-row">
+            {!card.title && <span className="detail-new">New</span>}
+            <KindPicker value={task ? "task" : "project"} onChange={(k) => set("kind", k === "task" ? k : undefined)} />
             <label className="detail-column" title="Move to another column">
-              <span>{card.title ? "In" : "New card in"}</span>
+              <span>in</span>
               <select value={draft.column} onChange={(e) => set("column", e.target.value)}>
                 {columns.map((c) => (
                   <option key={c} value={c}>{m("columnNames", c)}</option>
@@ -785,26 +877,29 @@ export function CardEditor({
           </div>
         </div>
 
-        <textarea
-          ref={titleRef}
-          className="detail-title"
-          rows={1}
-          // Only a new card starts with the cursor in the title; an existing
-          // one opens as a view.
-          autoFocus={!card.title}
-          aria-label="Title"
-          value={arrows(titleValue)}
-          readOnly={on("cardTitles")}
-          title={on("cardTitles") ? MASKED_HINT : undefined}
-          onChange={(e) => set("title", typedArrows(e.currentTarget).replace(/\n/g, " "))}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-          placeholder="What are you working on?"
-        />
+        <div className={`detail-title-row${task && done ? " done" : ""}`}>
+          {task && <TaskCheck done={done} onToggle={toggleDone} size={15} />}
+          <textarea
+            ref={titleRef}
+            className="detail-title"
+            rows={1}
+            // Only a new card starts with the cursor in the title; an existing
+            // one opens as a view.
+            autoFocus={!card.title}
+            aria-label="Title"
+            value={arrows(titleValue)}
+            readOnly={on("cardTitles")}
+            title={on("cardTitles") ? MASKED_HINT : undefined}
+            onChange={(e) => set("title", typedArrows(e.currentTarget).replace(/\n/g, " "))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
+            placeholder={task ? "What needs doing?" : "What are you working on?"}
+          />
+        </div>
 
         {/* Where the card already has a conversation: linked T3 Code
             threads, each with an unlink button. */}
@@ -824,14 +919,16 @@ export function CardEditor({
         )}
 
         <div className="detail-meta">
-          <div className="detail-section">
-            <h3>Complexity</h3>
-            <ComplexityPicker
-              value={draft.complexity}
-              color={draft.color}
-              onChange={(c) => set("complexity", c)}
-            />
-          </div>
+          {!task && (
+            <div className="detail-section">
+              <h3>Complexity</h3>
+              <ComplexityPicker
+                value={draft.complexity}
+                color={draft.color}
+                onChange={(c) => set("complexity", c)}
+              />
+            </div>
+          )}
           <div className="detail-section">
             <h3>Due date</h3>
             <div className="due-picker">
@@ -880,7 +977,7 @@ export function CardEditor({
         </div>
 
         <section className="detail-section">
-          <h3>Notes</h3>
+          <h3>{task ? "Notes and steps" : "Notes"}</h3>
           {editingNotes ? (
             <>
               <textarea
@@ -891,7 +988,7 @@ export function CardEditor({
                 onChange={(e) => set("notes", e.target.value || undefined)}
                 onKeyDown={notesKeyDown}
                 onBlur={() => setEditingNotes(false)}
-                placeholder="Add more detail…"
+                placeholder={task ? "Add detail, or steps as a checklist:\n- [ ] First step" : "Add more detail…"}
               />
               <div className="detail-edit-actions">
                 <button type="button" className="btn primary" onClick={() => setEditingNotes(false)}>
@@ -906,18 +1003,30 @@ export function CardEditor({
               role="button"
               tabIndex={0}
               title={on("cardNotes") ? MASKED_HINT : "Click to edit"}
-              // Links in the notes open; anywhere else starts editing.
+              // Links in the notes open and a task's steps tick; anywhere else
+              // starts editing.
               onClick={(e) => {
-                if (!(e.target as HTMLElement).closest("a")) startNotes();
+                if (!(e.target as HTMLElement).closest("a, input")) startNotes();
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Enter" && e.target === e.currentTarget) {
                   e.preventDefault();
                   startNotes();
                 }
               }}
             >
-              {notesValue ? <NotesMarkdown text={notesValue} /> : "Add notes…"}
+              {notesValue ? (
+                <NotesMarkdown
+                  text={notesValue}
+                  onToggleStep={
+                    task && !on("cardNotes") ? (i) => set("notes", toggleStep(draft.notes ?? "", i)) : undefined
+                  }
+                />
+              ) : task ? (
+                "Add notes, or steps as a checklist…"
+              ) : (
+                "Add notes…"
+              )}
             </div>
           )}
         </section>
@@ -1020,14 +1129,18 @@ export function CardEditor({
           {linkError && <span className="hint error">{linkError}</span>}
         </section>
 
-        {onOpenContext && (
+        {/* Tasks don't get one, but one kept from when the card was a project
+            stays reachable. */}
+        {onOpenContext && (!task || hasContext) && (
           <section className="detail-section">
             <h3>Project context</h3>
             <div className="context-row">
               <span className="hint">
-                {hasContext
-                  ? "The project memory agents read and keep current: decisions, implementation, QA plan, and more."
-                  : "No context yet. Agents create it when they start, or you can set it up now."}
+                {task
+                  ? "Kept from when this card was a project. Agents don't use it for a task."
+                  : hasContext
+                    ? "The project memory agents read and keep current: decisions, implementation, QA plan, and more."
+                    : "No context yet. Agents create it when they start, or you can set it up now."}
               </span>
               <button type="button" className="btn" onClick={openContext}>
                 {hasContext ? "Open context" : "Set up context"}

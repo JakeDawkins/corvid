@@ -21,9 +21,15 @@ export type NeedsYou = {
   since: string;
 };
 
+// A project is work an agent sees through from build to done, with a size and a
+// project context. A task is one small thing to do and tick off, with neither.
+export type CardKind = "project" | "task";
+
 export type Card = {
   id: string;
   title: string;
+  // Absent means project, which is every card from before tasks existed.
+  kind?: CardKind;
   column: string;
   // Archived. Kept under its original name, "hidden", so existing boards and
   // agents keep working.

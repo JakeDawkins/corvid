@@ -68,6 +68,16 @@ npm run build && npm start   # http://localhost:8787
   (falling back to Backlog) with a brief highlight. GitHub PR and Linear URLs
   resolve their title for you; other links start with a placeholder title like
   "Slack link".
+- **Projects and tasks**: a card is a project (the default) or a task, one
+  small thing to do and tick off. Switch it at the top of the card details.
+  Tasks have a checkbox, a lighter card, and no complexity or project context.
+  Ticking one moves it to Done (or archives it if there's no Done column). A
+  Markdown checklist in a task's notes (`- [ ] step`) becomes its steps: click
+  them in the card details, and the board shows the count and the next one.
+  Typing plain text in the quick-add box adds a task. All / Projects / Tasks in
+  the header filters the board. The agent prompt for a task leaves out project
+  context, uses `watch-and-fix` only if the task needs a code change, and asks
+  for a short result on the card.
 - **Refresh** pulls live status for every linked item on non-archived cards:
   - **PR:** open / merged / closed / draft, CI rollup (✓ / ✗ / …), review decision
     (approved / changes requested / review required), and unresolved review
@@ -115,7 +125,7 @@ npm run build && npm start   # http://localhost:8787
   columns you care about stand out without the whole board shouting. You can
   also clear it yourself with the check button on the board card or the Clear
   button in the card editor.
-- **Project context**: each card can have a context page, the project's
+- **Project context**: each project card can have a context page, the project's
   shared memory between agent threads. It follows the
   [project registry template](https://github.com/Homeaglow/project-registry-template):
   a card is a regular project, a bug, or research, and the type decides the
@@ -293,6 +303,8 @@ Two conveniences worth knowing:
   `hiddenVercelProjects` (project names) leaves those projects out of
   Deployments. Both are case-insensitive and editable on the Settings page.
   PRs from archived repos are always left out of My work.
+- A task has `"kind": "task"`. A card with no `kind` is a project, so boards
+  from before tasks work as is.
 - Archived cards are stored as `"hidden": true`, the field's original name, so
   older boards and agents keep working.
 - Cards carry optional `createdAt`, `updatedAt`, and `archivedAt` (while archived)
@@ -328,6 +340,8 @@ node $S list --all
 node $S add-link "checkout redirect" https://github.com/acme/acme-web/pull/317
 node $S link-thread "checkout redirect"      # links the T3 Code thread in this checkout
 node $S set "checkout redirect" --column "In Review" --complexity L
+node $S set "ask finance" --kind task                  # or project
+node $S check "ask finance" 1                           # tick step 1 of its checklist
 node $S needs-you "checkout redirect" --reason "Plan ready" --action "Approve it in the T3 thread"
 node $S clear-needs-you "checkout redirect"
 node $S add-card --title "New task" --column Todo --top

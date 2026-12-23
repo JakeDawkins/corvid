@@ -1,4 +1,10 @@
 import type { Card } from "./types";
+import { DONE_MATCH } from "./columns";
+
+export const isTask = (card: Card) => card.kind === "task";
+
+// A task is done when it's in the Done column or archived.
+export const isTaskDone = (card: Card) => card.hidden || DONE_MATCH.test(card.column);
 
 // Set a card's change timestamps for an edit from `prev` (undefined for a new
 // card) to `next`: updatedAt always, createdAt for a new card, and archivedAt

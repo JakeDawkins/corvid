@@ -56,6 +56,7 @@ A `Card`:
 {
   "id": "447d0491-eaec-465d-8f62-02c30c83a84d",  // uuid, never change it
   "title": "Fix checkout redirect",
+  "kind": "task",                   // optional, only on tasks (see below)
   "column": "Done",                 // must be one of columns[]
   "hidden": true,                   // archived (the field keeps its old name)
   "notes": "",                      // optional, free text
@@ -76,6 +77,8 @@ A `Card`:
 }
 ```
 
+- **`kind`** is `task` on tasks and absent on projects, which is every other
+  card. See [Projects and tasks](#projects-and-tasks).
 - **`links` is one flat list** of every URL on the card — GitHub PRs, Linear
   issues/projects, Slack permalinks, Figma, Notion, anything. There is no
   per-type field. The app derives each link's kind from its URL shape
@@ -125,7 +128,7 @@ S=.claude/skills/corvid/scripts/tracker.mjs   # or an absolute path to it
 
 node $S where                        # resolved data.json path + card count
 node $S columns                      # columns + card counts + color tags
-node $S list                         # visible cards; --column NAME, --archived, --all
+node $S list                         # visible cards; --column NAME, --kind project|task, --archived, --all
 node $S show <query>                 # full JSON of one card
 node $S add-link <query> <url> [--label TEXT] [--first]   # url may be a Markdown [label](url)
 node $S remove-link <query> <url>
@@ -133,10 +136,11 @@ node $S link-thread <query> [thread-id]           # default: the T3 Code thread 
 node $S unlink-thread <query> <thread-id>
 node $S needs-you <query> --reason TEXT --action TEXT
 node $S clear-needs-you <query>
-node $S set <query> [--title T] [--column C] [--color HEX|NAME|none]
+node $S check <query> <step> [--undo]             # tick a checklist step in the notes, by number
+node $S set <query> [--title T] [--column C] [--kind project|task] [--color HEX|NAME|none]
                     [--complexity XS|S|M|L|XL|none] [--due YYYY-MM-DD|none]
                     [--notes N] [--append-notes N] [--archived true|false]
-node $S add-card --title T [--column C] [--link URL]... [--color C]
+node $S add-card --title T [--kind project|task] [--column C] [--link URL]... [--color C]
                  [--complexity XS|S|M|L|XL] [--due YYYY-MM-DD] [--notes N] [--archived] [--top]
 node $S add-column <name> [--after EXISTING]
 node $S cold-storage --all | [--archived-before WHEN] [--archived-after WHEN] [--include-undated]
@@ -175,6 +179,32 @@ Example — "add the web PR to the checkout redirect card":
 node $S show "checkout redirect"
 node $S add-link "checkout redirect" https://github.com/acme/acme-web/pull/317
 ```
+
+## Projects and tasks
+
+A card is one of two kinds:
+
+- A **project** is work seen through from build to done: a feature, a bug fix,
+  an experiment, a long investigation. It has a complexity and a project
+  context.
+- A **task** is one small thing to do and tick off: answer a question, make a
+  list, send something, check a setting. It has no complexity and no project
+  context, and `context-init` refuses to create one.
+
+New cards are projects. Pass `--kind task` only when the user calls it a task,
+to-do, or reminder. `set <query> --kind task|project` converts a card. Its
+complexity and context are kept, just not shown while it's a task.
+
+A task's steps are a Markdown checklist in its notes (`- [ ] step`). The board
+shows the count and the next open step. Tick one with `check <query> <number>`.
+
+On both, move the Linear issue to In Progress when you start. Use
+`watch-and-fix` on a task only if it needs a code change, not for an
+investigation or a question. Do what the task asks and no more, and skip any
+step that reads or writes project context. When it's finished, append the
+result to the notes in a sentence or two (`--append-notes "Result: ..."`), flag
+the card with `needs-you`, and let the user tick it off. If it turns out bigger
+than a task, stop and ask the user whether to make it a project.
 
 ## Linking a T3 Code thread
 
@@ -273,7 +303,7 @@ say so and propose adding one.
 
 ## Project context (shared memory)
 
-Each card can have a **project context**: the memory that every agent thread
+Each project card can have a **project context** (tasks don't get one): the memory that every agent thread
 working on the card shares. A new thread reads it before it starts, and every
 thread updates it as it works, so the next one starts where the last one
 stopped. The user reads the same content as the card's context page in the app

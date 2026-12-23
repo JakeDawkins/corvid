@@ -8,7 +8,7 @@
 // Usage: node tracker.mjs <command> [args] [--dry]
 // (--hidden still works wherever --archived does; archived cards are stored as
 // "hidden": true.)
-//   list [--column NAME] [--archived] [--all]
+//   list [--column NAME] [--kind project|task] [--archived] [--all]
 //   show <query>
 //   columns
 //   add-link <query> <url> [--label TEXT] [--first]   // url may be a Markdown [label](url)
@@ -17,10 +17,11 @@
 //   unlink-thread <query> <thread-id>
 //   needs-you <query> --reason TEXT --action TEXT
 //   clear-needs-you <query>
-//   set <query> [--title T] [--column C] [--color HEX|none]
+//   check <query> <step> [--undo]             // tick a checklist step in the notes, by number
+//   set <query> [--title T] [--column C] [--kind project|task] [--color HEX|none]
 //              [--complexity XS|S|M|L|XL|none] [--due YYYY-MM-DD|none] [--notes N]
 //              [--append-notes N] [--archived true|false]
-//   add-card --title T [--column C] [--link URL]... [--color HEX]
+//   add-card --title T [--kind project|task] [--column C] [--link URL]... [--color HEX]
 //            [--complexity XS|S|M|L|XL] [--due YYYY-MM-DD] [--notes N] [--archived] [--top]
 //   add-column <name> [--after EXISTING]
 //   cold-storage --all | [--archived-before WHEN] [--archived-after WHEN] [--include-undated]
@@ -362,6 +363,7 @@ function cardLine(c, i) {
   const bits = [
     short(c.id),
     `[${c.column}]`,
+    c.kind === 'task' ? 'task' : '',
     c.hidden ? '(archived)' : '',
     JSON.stringify(c.title),
     `${c.links.length} link${c.links.length === 1 ? '' : 's'}`,
@@ -439,6 +441,36 @@ function requireLink(text) {
 function requireColumn(data, column) {
   if (!data.columns.includes(column))
     die(`column ${JSON.stringify(column)} does not exist. Columns: ${data.columns.join(' | ')}`);
+}
+
+// A card's kind: "project" (sized, with a project context) or "task" (one small
+// thing to tick off, with neither). Projects are stored without the field, as
+// cards from before tasks existed are.
+const KINDS = ['project', 'task'];
+const kindOf = (card) => card.kind ?? 'project';
+function kindFlag() {
+  const v = flag('kind');
+  if (v !== undefined && !KINDS.includes(v)) die(`--kind must be one of ${KINDS.join(' | ')}`);
+  return v;
+}
+
+// Checklist items ("- [ ] step") in a card's notes, skipping code fences.
+// Mirrors parseSteps in src/checklist.ts.
+const STEP_RE = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\]\s+)(\S.*)$/;
+function parseSteps(notes = '') {
+  const steps = [];
+  let fence = null;
+  notes.split('\n').forEach((l, line) => {
+    const mark = l.match(/^\s*(```|~~~)/)?.[1];
+    if (mark) {
+      if (!fence) fence = mark;
+      else if (fence === mark) fence = null;
+      return;
+    }
+    const m = fence ? null : l.match(STEP_RE);
+    if (m) steps.push({ line, text: m[4].trim(), done: m[2] !== ' ' });
+  });
+  return steps;
 }
 
 const COMPLEXITY = ['XS', 'S', 'M', 'L', 'XL'];
@@ -629,6 +661,10 @@ switch (cmd) {
     printTarget();
     const card = findCard(load(), argv.shift());
     const ctx = readContext(CONTEXT_ROOT, card.id);
+    if (!ctx && kindOf(card) === 'task') {
+      console.log(`card ${short(card.id)} ${JSON.stringify(card.title)} is a task, so it has no project context.`);
+      break;
+    }
     if (!ctx) {
       console.log(`card ${short(card.id)} ${JSON.stringify(card.title)} has no context yet.`);
       console.log(`create it with: context-init ${card.id} --type ${TYPES.join('|')}`);
@@ -642,6 +678,8 @@ switch (cmd) {
     printTarget();
     const card = findCard(load(), argv.shift());
     const fields = contextFields();
+    if (kindOf(card) === 'task')
+      die(`card ${short(card.id)} is a task, and tasks have no project context. If it really is a project, run \`set ${card.id} --kind project\` first`);
     if (readContext(CONTEXT_ROOT, card.id)) die(`card ${short(card.id)} already has context; read it with \`context ${card.id}\``);
     if (DRY) {
       console.log('--- DRY RUN, nothing written ---');
@@ -716,6 +754,7 @@ switch (cmd) {
     printTarget();
     const data = load();
     const column = flag('column');
+    const kind = kindFlag();
     const onlyArchived = bareFlagEither('archived', 'hidden');
     const all = bareFlag('all');
     let cards = data.cards;
@@ -723,6 +762,7 @@ switch (cmd) {
       requireColumn(data, column);
       cards = cards.filter((c) => c.column === column);
     }
+    if (kind) cards = cards.filter((c) => kindOf(c) === kind);
     // Archived cards in the board's Archived column order: most recently
     // archived first, then ones with no archivedAt in board order.
     if (onlyArchived)
@@ -855,6 +895,25 @@ switch (cmd) {
     commit(before, data, card.id, `cleared needs-you on ${short(card.id)} ${JSON.stringify(card.title)}`);
     break;
   }
+  // Tick (or with --undo, untick) one checklist step in a card's notes.
+  case 'check': {
+    printTarget();
+    const before = readFileSync(DATA_PATH, 'utf8');
+    const data = load();
+    const undo = bareFlag('undo');
+    const card = findCard(data, argv.shift());
+    const steps = parseSteps(card.notes);
+    if (!steps.length) die(`card ${short(card.id)} has no checklist in its notes`);
+    const n = Number(argv.shift());
+    const step = steps[n - 1];
+    const list = (ss) => ss.map((s, i) => `  ${i + 1}. [${s.done ? 'x' : ' '}] ${s.text}`).join('\n');
+    if (!step) die(`pass a step number from 1 to ${steps.length}:\n${list(steps)}`);
+    const lines = card.notes.split('\n');
+    lines[step.line] = lines[step.line].replace(STEP_RE, `$1${undo ? ' ' : 'x'}$3$4`);
+    card.notes = lines.join('\n');
+    commit(before, data, card.id, `${undo ? 'unticked' : 'ticked'} step ${n} of ${short(card.id)} ${JSON.stringify(card.title)}:\n${list(parseSteps(card.notes))}`);
+    break;
+  }
   case 'set': {
     printTarget();
     const before = readFileSync(DATA_PATH, 'utf8');
@@ -868,7 +927,13 @@ switch (cmd) {
     const notes = flag('notes');
     const appendNotes = flag('append-notes');
     const hidden = flagEither('archived', 'hidden');
+    const kind = kindFlag();
     const changes = [];
+    if (kind) {
+      changes.push(`kind: ${kindOf(card)} -> ${kind}`);
+      if (kind === 'task') card.kind = kind;
+      else delete card.kind;
+    }
     if (typeof title === 'string') {
       changes.push(`title: ${JSON.stringify(card.title)} -> ${JSON.stringify(title)}`);
       card.title = title;
@@ -911,7 +976,7 @@ switch (cmd) {
       changes.push(`archived: ${card.hidden} -> ${v}`);
       card.hidden = v;
     }
-    if (!changes.length) die('set needs at least one of --title --column --color --complexity --due --notes --append-notes --archived');
+    if (!changes.length) die('set needs at least one of --title --column --kind --color --complexity --due --notes --append-notes --archived');
     commit(before, data, card.id, `updated ${short(card.id)} ${JSON.stringify(card.title)}:\n  ${changes.join('\n  ')}`);
     break;
   }
@@ -928,6 +993,7 @@ switch (cmd) {
     const top = bareFlag('top');
     const hidden = bareFlagEither('archived', 'hidden');
     const links = allFlags('link');
+    const kind = kindFlag();
     if (typeof title !== 'string' || !title.trim()) die('add-card requires --title');
     requireColumn(data, column);
     const card = {
@@ -938,6 +1004,7 @@ switch (cmd) {
       notes: typeof notes === 'string' ? notes : '',
       links: links.map((url) => requireLink(url)),
     };
+    if (kind === 'task') card.kind = kind;
     if (typeof color === 'string') {
       const next = normalizeColor(color, data);
       if (next) card.color = next;
@@ -1096,6 +1163,7 @@ switch (cmd) {
       }
       if (c.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(c.color))
         problems.push(`${where}: bad color ${c.color}`);
+      if (c.kind !== undefined && !KINDS.includes(c.kind)) problems.push(`${where}: bad kind ${JSON.stringify(c.kind)}`);
       if (c.complexity !== undefined && !COMPLEXITY.includes(c.complexity))
         problems.push(`${where}: bad complexity ${c.complexity}`);
       if (c.dueDate !== undefined && (typeof c.dueDate !== 'string' || !DUE_RE.test(c.dueDate)))
@@ -1129,6 +1197,6 @@ switch (cmd) {
     break;
   }
   default:
-    console.error(readFileSync(new URL(import.meta.url)).toString().split('\n').slice(1, 37).join('\n').replace(/^\/\/ ?/gm, ''));
+    console.error(readFileSync(new URL(import.meta.url)).toString().split('\n').slice(1, 38).join('\n').replace(/^\/\/ ?/gm, ''));
     process.exit(cmd ? 1 : 0);
 }

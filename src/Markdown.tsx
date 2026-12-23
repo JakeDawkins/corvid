@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
 import type { Mounted } from "pele/lazy";
+import { parseSteps } from "./checklist";
 
 // Context tabs are Markdown written by agents and by hand. They render as
 // GitHub-flavored Markdown, sanitized, with three additions: ```mermaid blocks
@@ -184,9 +185,12 @@ export function NotesMarkdown({
   text,
   clamp = false,
   onOverflow,
+  onToggleStep,
 }: {
   text: string;
   clamp?: boolean;
+  // Makes checklist items tickable, called with the clicked one's index.
+  onToggleStep?: (index: number) => void;
   // Told whether the clamped notes are cut off, e.g. to offer "Show all".
   onOverflow?: (overflowing: boolean) => void;
 }) {
@@ -206,8 +210,25 @@ export function NotesMarkdown({
 
   useLayoutEffect(() => onOverflow?.(overflowing), [overflowing]);
 
+  // Rendered checkboxes start disabled. Enable them only if they line up with
+  // the parsed steps, so a click can't tick the wrong one.
+  const canToggle = !!onToggleStep;
+  const checkboxes = () => [...(ref.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? [])];
+  useLayoutEffect(() => {
+    if (!canToggle) return;
+    const boxes = checkboxes();
+    if (boxes.length === parseSteps(text).length) for (const b of boxes) b.disabled = false;
+  }, [text, canToggle]);
+
   return (
-    <div ref={ref} className={`notes-md${clamp ? " clamped" : ""}${overflowing ? " overflowing" : ""}`}>
+    <div
+      ref={ref}
+      className={`notes-md${clamp ? " clamped" : ""}${overflowing ? " overflowing" : ""}`}
+      onClick={(e) => {
+        const i = checkboxes().indexOf(e.target as HTMLInputElement);
+        if (i >= 0) onToggleStep?.(i);
+      }}
+    >
       <Markdown text={text} breaks headingIds={false} />
     </div>
   );

@@ -53,7 +53,11 @@ Corvid prompt asks for it.
 1. **Find the project's hub.** If you were given a Corvid Card ID, that card
    lists the project's links (Linear issues, PRs, Slack threads). Use the
    `corvid` skill to read it, link your T3 Code thread to it, and add any PR
-   you open. Otherwise, take the links from the conversation.
+   you open. Otherwise, take the links from the conversation. If the card's
+   `kind` is `task`, it has no project context: skip every step below that reads
+   or writes it, and keep QA checks, decisions, and results in the thread. If
+   the task needs no code change (an investigation or a question), don't use
+   this skill: do the work, report the result, and stop.
 2. **Read the project context.** With a Card ID, run the corvid skill's
    `context <card id>` and read it before you plan: earlier threads recorded
    decisions, open questions, what's built, and what's tested there. If the

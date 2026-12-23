@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Cache, Card } from "./types";
 import { linkKind } from "./links";
+import { isTask } from "./cards";
 import { useMask } from "./mask";
 import type { MaskCategory } from "./mask";
 import { arrows } from "./arrows";
@@ -216,7 +217,7 @@ export function Search({
                 onMouseMove={() => setSelected(i)}
                 onClick={() => onOpen(card)}
               >
-                <span className="search-hit-dot" />
+                <span className={`search-hit-dot${isTask(card) ? " task" : ""}`} />
                 <div className="search-hit-main">
                   <div className="search-hit-title">
                     {highlight(arrows(m("cardTitles", card.title)) || "(untitled)", arrowWords)}
